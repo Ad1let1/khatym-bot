@@ -15,6 +15,17 @@ function createReadingHandler({ store, clock, tasks, config }) {
         }
     }
 
+    function incrementStrike(db, senderId) {
+        if (!db.strikes) db.strikes = {};
+        const strikeId = findMatchingId(Object.keys(db.strikes), senderId);
+        if (strikeId) {
+            db.strikes[strikeId]++;
+        } else {
+            const userKey = findMatchingId(db.users_1, senderId) || senderId;
+            db.strikes[userKey] = 1;
+        }
+    }
+
     async function handleReaction(senderId, targetMsgId, emoji) {
         try {
             const db = store.db;
@@ -111,7 +122,10 @@ function createReadingHandler({ store, clock, tasks, config }) {
                         const matchId = findMatchingId(db.late_1[lateDate], senderId);
                         if (matchId) {
                             const idx = db.late_1[lateDate].indexOf(matchId);
-                            if (idx > -1) db.late_1[lateDate].splice(idx, 1);
+                            if (idx > -1) {
+                                db.late_1[lateDate].splice(idx, 1);
+                                incrementStrike(db, senderId);
+                            }
                         }
                     }
                 } else {

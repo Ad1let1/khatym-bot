@@ -49,7 +49,7 @@ function buildMorningMilestoneMessages({ count, juz1, khatymCount }) {
     // Хатм номерін атап өту (5, 10, 15...)
     if (juz1 === 1 && khatymCount > 1 && (khatymCount - 1) % 5 === 0) {
         messages.push(
-            `🏆` +
+            `🏆 *СубханАллаһ!*\n` +
             `Бұл біздің *${khatymCount}-ші ХАТЫМЫМЫЗ* басталды!\n` +
             `Алла барлық оқығанымызды қабыл етсін! 🤲`
         );
@@ -190,12 +190,14 @@ function buildKhatmStatsReport(db, dateStr, khatymNum, startDate = START_DATE) {
     const startDateObj = new Date(startDate + 'T00:00:00');
     khatymDates = khatymDates.filter(d => new Date(d + 'T00:00:00') >= startDateObj);
     const actualDays = khatymDates.length > 0 ? khatymDates.length : 1;
+    const periodStart = khatymDates.length > 0 ? khatymDates[0] : dateStr;
+    const periodEnd = khatymDates.length > 0 ? khatymDates[khatymDates.length - 1] : dateStr;
 
     text += `🎉 *АЛЛАҺУ ӘКБАР!*\n` +
         `🏆 *${title}* ортақ\n` +
         `*№${khatymNum} ХАТЫМДЫ* толық аяқтады! 🤲\n` +
         `───────────────\n` +
-        `📅 Кезең: ${formatDateToKazakh(khatymDates[0])} — ${formatDateToKazakh(khatymDates[khatymDates.length - 1])}\n\n`;
+        `📅 Кезең: ${formatDateToKazakh(periodStart)} — ${formatDateToKazakh(periodEnd)}\n\n`;
 
     const best = [];
     const lateFinishers = [];

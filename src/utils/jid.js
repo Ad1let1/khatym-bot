@@ -28,6 +28,7 @@ function cleanUserId(userId) {
  */
 function isLidJid(jid) {
     if (!jid) return false;
+    if (jid.includes('@g.us')) return false;
     // Явный суффикс @lid
     if (jid.includes('@lid')) return true;
     // Извлекаем числовую часть (до @ и до :)

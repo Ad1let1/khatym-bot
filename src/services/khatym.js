@@ -62,9 +62,14 @@ function findPastMsgDate(pastMsgIds, targetMsgId) {
     for (const fullKey of Object.keys(pastMsgIds)) {
         if (fullKey.includes('_')) {
             const parts = fullKey.split('_');
-            // parts: ["true", groupJid, msgId, senderJid]
-            if (parts.length >= 3 && parts[2] === targetMsgId) {
-                return pastMsgIds[fullKey];
+            // parts: ["true", groupJid, msgId..., senderJid]
+            if (parts.length >= 3) {
+                const embeddedId = (parts.length >= 4 && parts[parts.length - 1].includes('@'))
+                    ? parts.slice(2, -1).join('_')
+                    : parts.slice(2).join('_');
+                if (embeddedId === targetMsgId || parts[2] === targetMsgId) {
+                    return pastMsgIds[fullKey];
+                }
             }
         }
     }

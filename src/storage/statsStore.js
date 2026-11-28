@@ -43,6 +43,7 @@ function normalizeDb(loaded) {
 
 function createStatsStore(filePath = STATS_FILE) {
     let db = createDefaultDb();
+    let writeChain = Promise.resolve();
 
     function load() {
         if (fs.existsSync(filePath)) {
@@ -57,9 +58,20 @@ function createStatsStore(filePath = STATS_FILE) {
     }
 
     function save() {
-        fs.writeFile(filePath, JSON.stringify(db, null, 2), (err) => {
-            if (err) console.error("❌ Қате: Базаны сақтау мүмкін болмады:", err);
+        const payload = JSON.stringify(db, null, 2);
+        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+
+        writeChain = writeChain.then(async () => {
+            try {
+                await fs.promises.writeFile(tmpPath, payload, 'utf8');
+                await fs.promises.rename(tmpPath, filePath);
+            } catch (err) {
+                console.error("❌ Қате: Базаны сақтау мүмкін болмады:", err);
+                await fs.promises.unlink(tmpPath).catch(() => {});
+            }
         });
+
+        return writeChain;
     }
 
     return {

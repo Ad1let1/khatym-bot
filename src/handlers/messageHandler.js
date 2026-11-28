@@ -113,7 +113,7 @@ function createMessageHandler({ whatsapp, lidResolver, readingHandler, commandHa
                 const reactSenderId = cleanUserId(resolvedReactorJid);
                 console.log(`📥 Реакция (upsert): reactor=${reactorJid} -> resolved=${resolvedReactorJid} -> cleaned=${reactSenderId}, target=${targetMsgId}, emoji=${emoji || '(removed)'}`);
                 await readingHandler.handleReaction(reactSenderId, targetMsgId, emoji || null);
-                return;
+                continue;
             }
 
             const messageText = extractMessageText(actualMessage);
@@ -123,7 +123,7 @@ function createMessageHandler({ whatsapp, lidResolver, readingHandler, commandHa
 
             if (quotedText && messageText.trim() === '+') {
                 const handled = await readingHandler.handlePlusReply(senderId, quotedText);
-                if (handled) return;
+                if (handled) continue;
             }
 
             const reply = async (text, mentions = []) => {
@@ -134,13 +134,13 @@ function createMessageHandler({ whatsapp, lidResolver, readingHandler, commandHa
                 }, { quoted: msg });
             };
 
-            const result = await commandHandler.handleCommand({
+            await commandHandler.handleCommand({
                 messageText,
                 msg,
+                actualMessage,
                 chatId,
                 reply
             });
-            if (result && result.stopBatch) return;
         }
     }
 

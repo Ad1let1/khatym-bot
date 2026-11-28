@@ -1,4 +1,4 @@
-const { cleanUserId } = require('../utils/jid');
+const { cleanUserId, normalizeId, includesUser, findMatchingId } = require('../utils/jid');
 const { formatDateToKazakh } = require('../utils/date');
 const {
     buildHelpMessage,
@@ -6,19 +6,30 @@ const {
     buildDailyStatReport
 } = require('../services/reports');
 
+function unwrapContent(message) {
+    let content = message;
+    if (content?.ephemeralMessage) content = content.ephemeralMessage.message;
+    if (content?.viewOnceMessageV2) content = content.viewOnceMessageV2.message;
+    return content;
+}
+
 function createCommandHandler({ store, clock, tasks }) {
-    function handleAddNew(msg, reply) {
+    function handleAddNew(msg, actualMessage, reply) {
         const db = store.db;
-        const mentionedJids = msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [];
-        if (mentionedJids.length === 0) reply(`⚠️ Қате! Адамдарды белгілеңіз. Мысалы: !add_new @Адам1 @Адам2`);
+        const content = actualMessage || unwrapContent(msg?.message);
+        const mentionedJids = content?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        if (mentionedJids.length === 0) {
+            reply(`⚠️ Қате! Адамдарды белгілеңіз. Мысалы: !add_new @Адам1 @Адам2`);
+            return;
+        }
 
         for (const jid of mentionedJids) {
             const uid = cleanUserId(jid);
-            if (!db.users_1.includes(uid)) db.users_1.push(uid);
+            if (!includesUser(db.users_1, uid)) db.users_1.push(uid);
             for (const date in db.history_1) {
-                if (!db.history_1[date].includes(uid)) db.history_1[date].push(uid);
+                if (!includesUser(db.history_1[date], uid)) db.history_1[date].push(uid);
             }
-            if (db.today.date && !db.today.read_1.includes(uid)) {
+            if (db.today.date && !includesUser(db.today.read_1, uid)) {
                 db.today.read_1.push(uid);
             }
         }
@@ -28,10 +39,10 @@ function createCommandHandler({ store, clock, tasks }) {
 
     function handleLinkLid(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(/\s+/);
+        const parts = messageText.trim().split(/\s+/);
         if (parts.length < 3) {
             reply("⚠️ Қате! Үлгі: !link_lid 123456789012345 77001234567");
-            return { stopBatch: true };
+            return;
         }
         const lidRaw = parts[1];
         const realRaw = parts[2];
@@ -43,19 +54,18 @@ function createCommandHandler({ store, clock, tasks }) {
 
         // Егер бұл LID users_1 ішінде қалып қойса, оны өшіреміз
         const lidAsUser = lidNum + '@c.us';
-        if (db.users_1.includes(lidAsUser)) {
-            db.users_1 = db.users_1.filter(u => u !== lidAsUser);
+        if (includesUser(db.users_1, lidAsUser)) {
+            db.users_1 = db.users_1.filter(u => normalizeId(u) !== lidNum);
         }
-        if (db.today.read_1.includes(lidAsUser)) {
-            db.today.read_1 = db.today.read_1.filter(u => u !== lidAsUser);
-            if (!db.today.read_1.includes(realId)) {
+        if (includesUser(db.today.read_1, lidAsUser)) {
+            db.today.read_1 = db.today.read_1.filter(u => normalizeId(u) !== lidNum);
+            if (!includesUser(db.today.read_1, realId)) {
                 db.today.read_1.push(realId);
             }
         }
 
         store.save();
         reply(`✅ LID ${lidNum} сәтті нақты нөмірге (${realId}) байланыстырылды!\nЕнді сіздің реакцияларыңыз дұрыс есептеледі.`);
-        return { stopBatch: true };
     }
 
     async function handleForceTask(messageText, reply) {
@@ -69,7 +79,7 @@ function createCommandHandler({ store, clock, tasks }) {
             reply(`⛔ *Бүгін жексенбі — демалыс күні!*\n` +
                 `Жексенбіде таңғы тапсырма жіберілмейді.\n` +
                 `Сенбілік тапсырманың дедлайны бүгін 23:59-да жабылады.`);
-            return { stopBatch: true };
+            return;
         }
         if (hasOpenTask && !confirmed) {
             reply(`⚠️ *Назар аударыңыз!*\n` +
@@ -78,25 +88,27 @@ function createCommandHandler({ store, clock, tasks }) {
                 `Жаңа тапсырма жіберсеңіз, ол ескі тапсырманың орнын басады ` +
                 `және бүгінгі белгілер жоғалуы мүмкін.\n\n` +
                 `Сенімді болсаңыз: *!force_task confirm*`);
-            return { stopBatch: true };
+            return;
         }
         reply('⏳ Тапсырма жіберілуде...');
         await tasks.sendMorningTask(forceDateStr);
-        return { stopBatch: false };
     }
 
     function handleMarkRead(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(' ');
-        if (parts.length < 3) reply("⚠️ Қате! Үлгі: !mark_read ID 2026-04-04");
-        const uid = parts[1];
+        const parts = messageText.trim().split(/\s+/);
+        if (parts.length < 3) {
+            reply("⚠️ Қате! Үлгі: !mark_read ID 2026-04-04");
+            return;
+        }
+        const uid = cleanUserId(parts[1]);
         const dateStr = parts[2];
         if (dateStr === 'today') {
-            if (!db.today.read_1.includes(uid)) db.today.read_1.push(uid);
+            if (!includesUser(db.today.read_1, uid)) db.today.read_1.push(uid);
             reply(`✅ ${uid} -> Бүгінге (today) "оқыды" деп белгіленді!`);
         } else {
             if (!db.history_1[dateStr]) db.history_1[dateStr] = [];
-            if (!db.history_1[dateStr].includes(uid)) db.history_1[dateStr].push(uid);
+            if (!includesUser(db.history_1[dateStr], uid)) db.history_1[dateStr].push(uid);
             reply(`✅ ${uid} -> ${dateStr} күніне "оқыды" деп белгіленді!`);
         }
         store.save();
@@ -104,15 +116,15 @@ function createCommandHandler({ store, clock, tasks }) {
 
     function handleAddIds(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(/\s+/);
+        const parts = messageText.trim().split(/\s+/);
         const newIds = parts.slice(1);
         let addedCount = 0;
         for (const id of newIds) {
             const cleanId = cleanUserId(id.trim());
-            if (cleanId && !db.users_1.includes(cleanId)) {
+            if (cleanId && !includesUser(db.users_1, cleanId)) {
                 db.users_1.push(cleanId);
                 for (const date in db.history_1) {
-                    if (!db.history_1[date].includes(cleanId)) db.history_1[date].push(cleanId);
+                    if (!includesUser(db.history_1[date], cleanId)) db.history_1[date].push(cleanId);
                 }
                 addedCount++;
             }
@@ -123,13 +135,13 @@ function createCommandHandler({ store, clock, tasks }) {
 
     function handleMarkReadAll(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(' ');
+        const parts = messageText.trim().split(/\s+/);
         const dateArg = parts[1] || 'today';
         const targetDate = (dateArg === 'today') ? (db.today.date || clock.getAlmatyDateStr()) : dateArg;
         let addedCount = 0;
         if (dateArg === 'today') {
             for (const uid of db.users_1) {
-                if (!db.today.read_1.includes(uid)) {
+                if (!includesUser(db.today.read_1, uid)) {
                     db.today.read_1.push(uid);
                     addedCount++;
                 }
@@ -137,7 +149,7 @@ function createCommandHandler({ store, clock, tasks }) {
         } else {
             if (!db.history_1[targetDate]) db.history_1[targetDate] = [];
             for (const uid of db.users_1) {
-                if (!db.history_1[targetDate].includes(uid)) {
+                if (!includesUser(db.history_1[targetDate], uid)) {
                     db.history_1[targetDate].push(uid);
                     addedCount++;
                 }
@@ -149,29 +161,36 @@ function createCommandHandler({ store, clock, tasks }) {
 
     function handleUnmarkIds(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(/\s+/);
-        if (parts.length < 3) reply("⚠️ Ошибка! Формат: !unmark_ids <today или дата> <ID1> <ID2> ...");
+        const parts = messageText.trim().split(/\s+/);
+        if (parts.length < 3) {
+            reply("⚠️ Ошибка! Формат: !unmark_ids <today или дата> <ID1> <ID2> ...");
+            return;
+        }
         const dateArg = parts[1];
         const targetIds = parts.slice(2);
         let removedCount = 0;
         if (dateArg === 'today') {
             for (const uid of targetIds) {
-                const cleanId = uid.trim();
-                const idx = db.today.read_1.indexOf(cleanId);
-                if (idx > -1) {
-                    db.today.read_1.splice(idx, 1);
-                    removedCount++;
+                const matchId = findMatchingId(db.today.read_1, uid.trim());
+                if (matchId) {
+                    const idx = db.today.read_1.indexOf(matchId);
+                    if (idx > -1) {
+                        db.today.read_1.splice(idx, 1);
+                        removedCount++;
+                    }
                 }
             }
             reply(`✅ Снята отметка "прочитал" за сегодня (today) для ${removedCount} ID.`);
         } else {
             if (db.history_1[dateArg]) {
                 for (const uid of targetIds) {
-                    const cleanId = uid.trim();
-                    const idx = db.history_1[dateArg].indexOf(cleanId);
-                    if (idx > -1) {
-                        db.history_1[dateArg].splice(idx, 1);
-                        removedCount++;
+                    const matchId = findMatchingId(db.history_1[dateArg], uid.trim());
+                    if (matchId) {
+                        const idx = db.history_1[dateArg].indexOf(matchId);
+                        if (idx > -1) {
+                            db.history_1[dateArg].splice(idx, 1);
+                            removedCount++;
+                        }
                     }
                 }
                 reply(`✅ Снята отметка "прочитал" за ${dateArg} для ${removedCount} ID.`);
@@ -189,7 +208,7 @@ function createCommandHandler({ store, clock, tasks }) {
         for (const dateStr in db.history_1) {
             if (dateStr === todayStr) continue;
             for (const uid of db.users_1) {
-                if (!db.history_1[dateStr].includes(uid)) {
+                if (!includesUser(db.history_1[dateStr], uid)) {
                     db.history_1[dateStr].push(uid);
                     updateCount++;
                 }
@@ -201,17 +220,24 @@ function createCommandHandler({ store, clock, tasks }) {
 
     function handleMarkLate(messageText, reply) {
         const db = store.db;
-        const parts = messageText.split(' ');
-        if (parts.length < 3) reply("⚠️ Қате! Үлгі: !mark_late ID 2026-05-26");
-        const uid = parts[1];
+        const parts = messageText.trim().split(/\s+/);
+        if (parts.length < 3) {
+            reply("⚠️ Қате! Үлгі: !mark_late ID 2026-05-26");
+            return;
+        }
+        const uid = cleanUserId(parts[1]);
         const dateStr = parts[2];
-        if (db.history_1[dateStr] && db.history_1[dateStr].includes(uid)) {
+        if (db.history_1[dateStr] && includesUser(db.history_1[dateStr], uid)) {
             reply(`⚠️ Бұл адам ${dateStr} күнін уақытында оқып қойған.`);
+            return;
         }
         if (!db.late_1[dateStr]) db.late_1[dateStr] = [];
-        if (!db.late_1[dateStr].includes(uid)) {
+        if (!includesUser(db.late_1[dateStr], uid)) {
             db.late_1[dateStr].push(uid);
-            if (db.strikes && db.strikes[uid] && db.strikes[uid] > 0) db.strikes[uid]--;
+            if (db.strikes) {
+                const strikeId = findMatchingId(Object.keys(db.strikes), uid);
+                if (strikeId && db.strikes[strikeId] > 0) db.strikes[strikeId]--;
+            }
             reply(`🟧 ${uid} -> ${dateStr} күніне "кешігіп оқыды" деп белгіленді!`);
         } else {
             reply(`⚠️ Бұл адам ${dateStr} күніне кешігіп оқыды деп онсыз да белгіленген.`);
@@ -219,11 +245,11 @@ function createCommandHandler({ store, clock, tasks }) {
         store.save();
     }
 
-    async function handleCommand({ messageText, msg, chatId, reply }) {
+    async function handleCommand({ messageText, msg, actualMessage, chatId, reply }) {
         const db = store.db;
 
         if (messageText.startsWith('!add_new')) {
-            handleAddNew(msg, reply);
+            handleAddNew(msg, actualMessage, reply);
         }
 
         if (messageText === '!help' || messageText === '!команды') {
@@ -246,12 +272,13 @@ function createCommandHandler({ store, clock, tasks }) {
         }
 
         if (messageText.startsWith('!link_lid ')) {
-            return handleLinkLid(messageText, reply);
+            handleLinkLid(messageText, reply);
+            return;
         }
 
         if (messageText === '!force_task' || messageText === '!force_task confirm') {
-            const result = await handleForceTask(messageText, reply);
-            if (result.stopBatch) return result;
+            await handleForceTask(messageText, reply);
+            return;
         }
 
         if (messageText === '!force_warning') {
@@ -286,16 +313,19 @@ function createCommandHandler({ store, clock, tasks }) {
         }
 
         if (messageText.startsWith('!remove_id ')) {
-            const targetId = messageText.split(' ')[1];
-            db.users_1 = db.users_1.filter(u => u !== targetId);
+            const targetRaw = messageText.trim().split(/\s+/)[1];
+            if (!targetRaw) return;
+            const targetNorm = normalizeId(targetRaw);
+            db.users_1 = db.users_1.filter(u => normalizeId(u) !== targetNorm);
             store.save();
             reply(`✅ Адам базадан өшірілді.`);
         }
 
         if (messageText.startsWith('!add_id ')) {
-            let uid = messageText.split(' ')[1];
-            uid = cleanUserId(uid);
-            if (!db.users_1.includes(uid)) {
+            const rawId = messageText.trim().split(/\s+/)[1];
+            if (!rawId) return;
+            const uid = cleanUserId(rawId);
+            if (!includesUser(db.users_1, uid)) {
                 db.users_1.push(uid);
                 reply(`✅ Өзіңіз (немесе адам) базаға сәтті қосылды: ${uid}`);
             } else {
@@ -348,8 +378,6 @@ function createCommandHandler({ store, clock, tasks }) {
             const dateStr = db.today.date || clock.getAlmatyDateStr();
             reply(buildDailyStatReport(db, dateStr), db.users_1);
         }
-
-        return { stopBatch: false };
     }
 
     return {

@@ -1,4 +1,4 @@
-const { includesUser } = require('../utils/jid');
+const { includesUser, findMatchingId } = require('../utils/jid');
 const { getWorkingDaysCount } = require('../utils/date');
 const { getJuz1, getPagesForJuz, getRamadanCountdown } = require('./khatym');
 const {
@@ -25,13 +25,17 @@ function createTaskService({ whatsapp, store, clock, config }) {
 
     async function sendKhatmStats(_groupType, dateStr) {
         const db = store.db;
-        const khatymNum = db.khatymCount_1++;
+        const khatymNum = db.khatymCount_1;
         const { text, userList } = buildKhatmStatsReport(db, dateStr, khatymNum, config.START_DATE);
 
         await whatsapp.safeSendWithMentions(groupId, text, userList);
 
+        db.khatymCount_1 = khatymNum + 1;
         for (const uid of userList) {
-            if (db.strikes && db.strikes[uid]) delete db.strikes[uid];
+            if (db.strikes) {
+                const strikeId = findMatchingId(Object.keys(db.strikes), uid);
+                if (strikeId) delete db.strikes[strikeId];
+            }
         }
         store.save();
     }
