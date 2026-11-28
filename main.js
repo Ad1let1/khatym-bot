@@ -575,7 +575,9 @@ async function sendDeadline(dateStr) {
  * Отправляется не чаще 1 раза в неделю:
  * - участникам, пропустившим 2+ рабочих дня подряд;
  * - ИЛИ если вместе (пропущенные дни + закрытые с опозданием долги) > 3 дней.
+ * (Уақытша өшірілді / Временно отключено)
  */
+/*
 async function sendPersonalReminders() {
     try {
         const todayStr = getAlmatyDateStr();
@@ -652,6 +654,7 @@ async function sendPersonalReminders() {
         console.error('Персональды еске салу қатесі:', e);
     }
 }
+*/
 
 /**
  * Рамазанға кері санақ.
@@ -846,8 +849,8 @@ function scheduleTasks() {
     cron.schedule('0 21 * * 0', () => sendWarning(3), { timezone: TIMEZONE });
     cron.schedule('59 23 * * 0', () => sendDeadline(getAlmatyDateStr()), { timezone: TIMEZONE });
 
-    // Персональды DM — күн сайын 22:00-де тексеру (аптасына 1 рет жібереді)
-    cron.schedule('0 22 * * 1-6', () => sendPersonalReminders(), { timezone: TIMEZONE });
+    // Персональды DM — күн сайын 22:00-де тексеру (аптасына 1 рет жібереді) (уақытша өшірілді / временно отключено)
+    // cron.schedule('0 22 * * 1-6', () => sendPersonalReminders(), { timezone: TIMEZONE });
 
     // Рамазанға кері санақ — күн сайын таңғы 06:05-те тексеру
     cron.schedule('5 6 * * 1-6', () => checkRamadanCountdown(), { timezone: TIMEZONE });
